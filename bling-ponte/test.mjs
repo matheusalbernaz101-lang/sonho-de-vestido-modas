@@ -1,0 +1,15 @@
+import w, {tamanhoDe} from "./worker.js";
+const kv=new Map(), env={BLING_CLIENT_ID:"id",BLING_CLIENT_SECRET:"seg",CHAVE_CONEXAO:"ch",DADOS:{get:async(k,t)=>kv.has(k)?(t==="json"?JSON.parse(kv.get(k)):kv.get(k)):null,put:async(k,v)=>kv.set(k,v),delete:async k=>kv.delete(k)}};
+const J=o=>new Response(JSON.stringify(o));
+globalThis.fetch=async(u)=>{u=String(u);
+ if(u.endsWith("/oauth/token"))return J({access_token:"a",refresh_token:"r",expires_in:21600});
+ if(u.includes("/produtos?"))return J({data:[{id:1,preco:10,nome:"Teste",estoque:{saldoVirtualTotal:3}},{id:2,preco:0}]});
+ if(u.includes("/produtos/1"))return J({data:{id:1,nome:"Teste",preco:10,descricaoCurta:"<p>oi</p>",variacoes:[{id:11,variacao:{nome:"Tamanho:P"}},{id:12,variacao:{nome:"Tamanho:M"}}]}});
+ if(u.includes("/estoques/saldos"))return J({data:[{produto:{id:11},saldoVirtualTotal:0},{produto:{id:12},saldoVirtualTotal:2}]});
+ throw new Error(u)};
+const call=async(p,o)=>{const r=await w.fetch(new Request("https://x.dev"+p,o),env);return[r.status,r.headers.get("location"),await r.text()]};
+console.log((await call("/produtos"))[0]);
+console.log((await call("/conectar",{method:"POST",body:new URLSearchParams({chave:"errada"})}))[0]);
+const [s,loc]=await call("/conectar",{method:"POST",body:new URLSearchParams({chave:"ch"})});console.log(s,loc);
+console.log((await call("/retorno?code=c&state=falso"))[0],(await call("/retorno?code=c&state="+new URL(loc).searchParams.get("state")))[0]);
+console.log((await call("/produtos"))[2], tamanhoDe("Cor:Azul;Tamanho:G"));
