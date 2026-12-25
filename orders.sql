@@ -53,15 +53,16 @@ begin
   if jsonb_typeof(p_items) <> 'array' or jsonb_array_length(p_items) = 0 then raise exception 'A sacola está vazia.'; end if;
 
   with requested as (
-    select (x->>'id')::uuid as product_id, (x->>'quantity')::integer as quantity
+    select (x->>'id')::uuid as product_id, (x->>'quantity')::integer as quantity,
+      left(coalesce(x->>'size',''), 20) as size
     from jsonb_array_elements(p_items) x
   ), valid as (
-    select p.id, p.name, p.price, r.quantity, p.sizes
+    select p.id, p.name, p.price, r.quantity, p.sizes, r.size
     from requested r join public.products p on p.id = r.product_id
     where p.is_active = true and r.quantity between 1 and 50 and p.price is not null
   )
   select jsonb_agg(jsonb_build_object(
-      'id', id, 'name', name, 'price', price, 'quantity', quantity, 'sizes', sizes
+      'id', id, 'name', name, 'price', price, 'quantity', quantity, 'sizes', sizes, 'size', size
     )), sum(price * quantity)
   into v_items, v_total
   from valid;
