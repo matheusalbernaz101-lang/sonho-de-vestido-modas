@@ -23,9 +23,9 @@ const linkDe = (url, p) => `${url.origin}/api/acompanhar?id=${p.id}`;
 async function avisar(env, url, p) {
   if (!env.RESEND_API_KEY || !env.EMAIL_DESTINO) return false;
   const texto = [`Novo pedido ${p.numero} no site`, "", ...p.itens.map((i) => `${i.qtd}x ${i.nome}${i.tamanho ? " (tam. " + i.tamanho + ")" : ""} - ${reais(i.preco * i.qtd)}`), "",
-    `Total dos produtos: ${reais(p.total)}${p.entrega ? " + frete dos Correios" : " (retirada na loja)"}`,
+    `Total dos produtos: ${reais(p.total)}${p.entrega ? " + frete dos Correios" : " (retirada a combinar)"}`,
     `Cliente: ${p.nome}`, `WhatsApp: https://wa.me/55${p.telefone}`,
-    p.entrega ? `Endereço: ${p.endereco}\nCEP: ${p.cep}` : "Vai retirar na loja", `Pagamento desejado: ${p.pagamento}`, "",
+    p.entrega ? `Endereço: ${p.endereco}\nCEP: ${p.cep}` : "Retirada a combinar", `Pagamento desejado: ${p.pagamento}`, "",
     "O site não cobra: confirme o pagamento no extrato antes de enviar.", `Painel: ${url.origin}/api/painel`].join("\n");
   const r = await fetch("https://api.resend.com/emails", { method: "POST", headers: { authorization: "Bearer " + env.RESEND_API_KEY, "content-type": "application/json" },
     body: JSON.stringify({ from: "Loja <onboarding@resend.dev>", to: [env.EMAIL_DESTINO], subject: `Novo pedido ${p.numero} - ${reais(p.total)}`, text: texto }) });
@@ -100,7 +100,7 @@ async function painel(req, env, url) {
   const pedidos = (await Promise.all(chaves.map((k) => env.DADOS.get(k.name, "json")))).filter(Boolean);
   return html(pedidos.length ? pedidos.map((p) => {
     const msg = `Olá, ${p.nome}! Seu pedido ${p.numero} na Sonho de Vestido Modas está: ${p.situacao}.${p.rastreio ? " Código de rastreio dos Correios: " + p.rastreio + "." : ""} Acompanhe: ${linkDe(url, p)}`;
-    return `<article><b>${esc(p.numero)}</b> · ${esc(new Date(p.quando).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo" }))}<p>${p.itens.map((i) => esc(`${i.qtd}x ${i.nome} ${i.tamanho}`)).join("<br>")}<br>${reais(p.total)} · ${esc(p.pagamento)}</p><p>${esc(p.nome)} · ${esc(p.telefone)}<br>${p.entrega ? esc(p.endereco) + "<br>CEP " + esc(p.cep) : "Retirada na loja"}</p>${p.avisado === false ? "<p>⚠ O e-mail de aviso não foi enviado.</p>" : ""}<form method="post"><input type="hidden" name="id" value="${esc(p.id)}"><select name="situacao">${SITUACOES.map((s) => `<option${s === p.situacao ? " selected" : ""}>${s}</option>`).join("")}</select><input name="rastreio" maxlength="30" placeholder="Código de rastreio" value="${esc(p.rastreio)}"><button>Salvar</button></form><a class="b" target="_blank" rel="noopener noreferrer" href="https://wa.me/55${esc(p.telefone)}?text=${encodeURIComponent(msg)}">Enviar pelo WhatsApp</a></article>`;
+    return `<article><b>${esc(p.numero)}</b> · ${esc(new Date(p.quando).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo" }))}<p>${p.itens.map((i) => esc(`${i.qtd}x ${i.nome} ${i.tamanho}`)).join("<br>")}<br>${reais(p.total)} · ${esc(p.pagamento)}</p><p>${esc(p.nome)} · ${esc(p.telefone)}<br>${p.entrega ? esc(p.endereco) + "<br>CEP " + esc(p.cep) : "Retirada a combinar"}</p>${p.avisado === false ? "<p>⚠ O e-mail de aviso não foi enviado.</p>" : ""}<form method="post"><input type="hidden" name="id" value="${esc(p.id)}"><select name="situacao">${SITUACOES.map((s) => `<option${s === p.situacao ? " selected" : ""}>${s}</option>`).join("")}</select><input name="rastreio" maxlength="30" placeholder="Código de rastreio" value="${esc(p.rastreio)}"><button>Salvar</button></form><a class="b" target="_blank" rel="noopener noreferrer" href="https://wa.me/55${esc(p.telefone)}?text=${encodeURIComponent(msg)}">Enviar pelo WhatsApp</a></article>`;
   }).join("") : "<p>Nenhum pedido ainda.</p>");
 }
 
