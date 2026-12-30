@@ -1,1 +1,1 @@
-{"redirects":[{"source":"/:path*","destination":"https://sonho-de-vestido-modas.pages.dev/:path*","permanent":false}]}
+{"redirects":[{"source":"/","destination":"https://sonho-de-vestido-modas.pages.dev/","permanent":false},{"source":"/:path*","destination":"https://sonho-de-vestido-modas.pages.dev/:path*","permanent":false}]}
