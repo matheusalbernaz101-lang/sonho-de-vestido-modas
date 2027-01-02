@@ -70,38 +70,53 @@ async function acompanhar(env, url) {
   return html(`<article><h3>Pedido ${esc(p.numero)}</h3><p>Situação: <b>${esc(p.situacao)}</b></p><p>${p.itens.map((i) => esc(`${i.qtd}x ${i.nome} ${i.tamanho}`)).join("<br>")}</p><p>Total dos produtos: ${reais(p.total)}</p>${p.rastreio ? `<p>Código de rastreio: <b>${esc(p.rastreio)}</b></p><a class="b" href="https://rastreamento.correios.com.br/app/index.php" target="_blank" rel="noopener noreferrer">Rastrear nos Correios</a>` : "<p>O código de rastreio aparece aqui depois do envio.</p>"}</article><p><a href="https://wa.me/5516999975202">Falar com a loja</a></p>`);
 }
 
+// Acesso por pessoa: CHAVES_PAINEL="Nome:senha;Nome:senha". Sem ela, vale CHAVE_PAINEL.
+const pessoas = (env) => (env.CHAVES_PAINEL
+  ? env.CHAVES_PAINEL.split(";").map((x) => { const i = x.indexOf(":"); return [x.slice(0, i).trim(), x.slice(i + 1)]; })
+  : [["Loja", env.CHAVE_PAINEL]]).filter(([n, s]) => n && s);
+// Registro de acesso ao painel (sem dados do cliente), guardado por 180 dias.
+const registrar = (env, quem, acao) => env.DADOS.put(`log:${Date.now()}:${crypto.randomUUID().slice(0, 8)}`, "1",
+  { expirationTtl: GUARDAR, metadata: { t: new Date().toISOString(), quem, acao } });
+
 async function painel(req, env, url) {
-  if (!env.CHAVE_PAINEL) return html("<p>Falta cadastrar a senha do painel na Cloudflare.</p>", 503);
+  if (!pessoas(env).length) return html("<p>Falta cadastrar a senha do painel na Cloudflare.</p>", 503);
   const entrar = (m, s = 200) => html(`<p>${m}</p><form method="post"><input type="password" name="chave" placeholder="Senha do painel" required><button>Entrar</button></form>`, s);
   const sessao = /(?:^|; )sessao=([\w-]+)/.exec(req.headers.get("cookie") || "")?.[1];
   const logado = sessao && (await env.DADOS.get("sessao:" + sessao));
+  // Quem perde a senha cadastrada perde também a sessão aberta.
+  const quem = pessoas(env).some(([n]) => n === logado) ? logado : null;
   const voltar = (extra = {}) => new Response(null, { status: 303, headers: { location: "/api/painel", ...extra } });
   if (req.method === "POST") {
     if (req.headers.get("origin") !== url.origin) return html("<p>Pedido recusado.</p>", 403);
     const f = await req.formData();
     if (f.has("chave")) {
       if (await excedeu(env, req, "senha", 8, 900)) return entrar("Muitas tentativas. Espere 15 minutos.", 429);
-      if (f.get("chave") !== env.CHAVE_PAINEL) return entrar("Senha incorreta.", 403);
+      const pessoa = pessoas(env).find(([, s]) => s === f.get("chave"));
+      if (!pessoa) { await registrar(env, "?", "senha incorreta"); return entrar("Senha incorreta.", 403); }
+      await registrar(env, pessoa[0], "entrou");
       const nova = crypto.randomUUID();
-      await env.DADOS.put("sessao:" + nova, "1", { expirationTtl: 43200 });
+      await env.DADOS.put("sessao:" + nova, pessoa[0], { expirationTtl: 43200 });
       return voltar({ "set-cookie": `sessao=${nova}; Path=/api/painel; Max-Age=43200; HttpOnly; Secure; SameSite=Strict` });
     }
-    if (!logado) return entrar("Entre novamente.", 401);
+    if (!quem) return entrar("Entre novamente.", 401);
     const p = await env.DADOS.get("pedido:" + f.get("id"), "json");
     if (p) {
       if (SITUACOES.includes(f.get("situacao"))) p.situacao = f.get("situacao");
       p.rastreio = limpo(f.get("rastreio"), 30).toUpperCase().replace(/\s/g, "");
       await salvar(env, p);
+      await registrar(env, quem, `pedido ${p.numero}: ${p.situacao}`);
     }
     return voltar();
   }
-  if (!logado) return entrar("Área da loja.");
+  if (!quem) return entrar("Área da loja.");
   const chaves = (await env.DADOS.list({ prefix: "pedido:" })).keys.sort((a, b) => (b.metadata?.t || 0) - (a.metadata?.t || 0)).slice(0, 40);
   const pedidos = (await Promise.all(chaves.map((k) => env.DADOS.get(k.name, "json")))).filter(Boolean);
-  return html(pedidos.length ? pedidos.map((p) => {
+  const logs = (await env.DADOS.list({ prefix: "log:" })).keys.slice(-30).reverse();
+  const registro = `<details><summary>Registro de acesso</summary>${logs.map((k) => `<p>${esc(new Date(k.metadata.t).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo" }))} · ${esc(k.metadata.quem)} · ${esc(k.metadata.acao)}</p>`).join("")}</details>`;
+  return html(registro + (pedidos.length ? pedidos.map((p) => {
     const msg = `Olá, ${p.nome}! Seu pedido ${p.numero} na Sonho de Vestido Modas está: ${p.situacao}.${p.rastreio ? " Código de rastreio dos Correios: " + p.rastreio + "." : ""} Acompanhe: ${linkDe(url, p)}`;
     return `<article><b>${esc(p.numero)}</b> · ${esc(new Date(p.quando).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo" }))}<p>${p.itens.map((i) => esc(`${i.qtd}x ${i.nome} ${i.tamanho}`)).join("<br>")}<br>${reais(p.total)} · ${esc(p.pagamento)}</p><p>${esc(p.nome)} · ${esc(p.telefone)}<br>${p.entrega ? esc(p.endereco) + "<br>CEP " + esc(p.cep) : "Retirada a combinar"}</p>${p.avisado === false ? "<p>⚠ O e-mail de aviso não foi enviado.</p>" : ""}<form method="post"><input type="hidden" name="id" value="${esc(p.id)}"><select name="situacao">${SITUACOES.map((s) => `<option${s === p.situacao ? " selected" : ""}>${s}</option>`).join("")}</select><input name="rastreio" maxlength="30" placeholder="Código de rastreio" value="${esc(p.rastreio)}"><button>Salvar</button></form><a class="b" target="_blank" rel="noopener noreferrer" href="https://wa.me/55${esc(p.telefone)}?text=${encodeURIComponent(msg)}">Enviar pelo WhatsApp</a></article>`;
-  }).join("") : "<p>Nenhum pedido ainda.</p>");
+  }).join("") : "<p>Nenhum pedido ainda.</p>"));
 }
 
 export async function onRequest({ request: req, env }) {
